@@ -1,0 +1,16 @@
+build/
+*.apk
+*.p12
+*.jks
+*.keystore
+*.pem
+*.key
+pass
+*.csv
+!examples/demo.csv
+*.json
+.env*
+local.properties
+.idea/
+*.iml
+__pycache__/
