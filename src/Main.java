@@ -80,6 +80,7 @@ public class Main extends Activity {
     sc.addView(page);
     setContentView(sc);
     TextView up=label("‹   Back",16,green,true);up.setMinHeight(dp(44));up.setOnClickListener(v->onBackPressed());put(up);
+    if(discoverActive&&vault!=null)btn("Hide • lock Groove",v->shield("Hidden. Unlock to reload."));
     txt(title, 29, ink, 0);
   }
 
@@ -91,7 +92,7 @@ public class Main extends Activity {
   }
   protected void onSaveInstanceState(Bundle b){ b.clear(); }
   protected void onPause(){
-    foreground=false;accepted=false;vault=null;
+    foreground=false;accepted=false;vault=null;lastSearch="";compareWith=null;discoverActive=false;
     if(modal!=null){modal.dismiss();modal=null;}
     bank=null;marketResult="";audit=null;rev=null;pulse=null;book=null;queue=null;smsInfo="";demo=false;month=null;filter=0;page=null;
     setContentView(new View(this));super.onPause();
@@ -162,6 +163,7 @@ public class Main extends Activity {
    };
   }
   void dashboard(int index){
+    discoverActive=false;
     if(rev==null)startReview();
     tab=index;root=true;
     LinearLayout frame=new LinearLayout(this);frame.setOrientation(1);frame.setBackgroundColor(paper);
@@ -193,6 +195,7 @@ public class Main extends Activity {
   String money(double n){return Series.inr(n);}
   void review(){month=null;dashboard(0);}
   void overview(Series data){
+   discoverEntry();
    if(book.rows.isEmpty()&&rev.entries.isEmpty()&&!pulse.set&&pulse.ledger.fd==0){
     txt("Your money at a glance",25,ink,0);
     LinearLayout prev=begin();
@@ -392,6 +395,7 @@ public class Main extends Activity {
    };
   }
   void shield(String message){
+   lastSearch="";compareWith=null;discoverActive=false;
    rev=null;book=null;pulse=null;audit=null;queue=null;bank=null;marketResult="";smsInfo="";vault=null;
    if(modal!=null){modal.dismiss();modal=null;}
    screen("Groove locked");
@@ -867,6 +871,7 @@ public class Main extends Activity {
   void actions(){
    if(demo){future();return;}
    section("Your actions");
+   discoverEntry();
    chips(new String[]{"Plan","Spending","Holdings"},actionView,i->{actionView=i;dashboard(3);});
    if(actionView==1){link("Reconcile statements","Select local CSV or XLSX files",this::reconcileGuide);showFlags(13);link("How flags work","Baseline and thresholds",this::allFlags);link("Lifestyle","Routine spending",this::living);return;}
    if(actionView==2){
@@ -1179,7 +1184,192 @@ public class Main extends Activity {
    }
   }
   int flagsCount(){int n=0;for(int i=0;i<13;i++)if(inspect(YearMonth.now().minusMonths(i)).flag)n++;return n;}
+  Discovery universe;
+  Discovery.Fund compareWith;
+  boolean discoverActive;
+  String lastSearch="";
+  int searchMode=1;
+  void discoverEntry(){
+   link("Discover & Invest","Search funds  •  Compare risk  •  Plan cash",this::discover);
+  }
+  void discover(){
+   discoverActive=true;screen("Discover & Invest");
+   if(universe==null){
+    note("Opening the offline catalogue…");
+    LinearLayout owner=page;Vault session=vault;
+    new Thread(()->{
+     try{
+      Discovery loaded=new Discovery(getAssets().open("discover.tsv"));
+      runOnUiThread(()->{if(owner==page&&session==vault){universe=loaded;discover();}});
+     }catch(Exception ex){runOnUiThread(()->{if(owner==page&&session==vault)note("Catalogue unavailable. Reopen the app.");});}
+    }).start();return;
+   }
+   long amount=skipped();
+   LinearLayout prior=begin();
+   put(label("Protect new savings",18,ink,true));
+   line("Skipped this month",money(amount),green);
+   line("Keep accessible",money(amount),ink);
+   line("New mutual funds","₹0",ink);
+   note("Based on your checklist. Confirm skipped debits before moving money.");
+   page=prior;
+   link("Where should this go?","See the split and try a long-term scenario",this::cashPlan);
+   link("Find a fund",universe.all.size()+" plans  ·  "+universe.detailed+" histories",()->searchFunds());
+   if(!demo){
+    link("My funds & watchlist","Review coverage before adding funds",()->{searchMode=2;lastSearch="";searchFunds();});
+    link("Portfolio mix","See concentration by category",this::mixPage);
+    link("My overlap","Shared portfolio weights",this::overlapPage);
+   }
+   link("How the numbers work","Sources, methodology and missing data",this::researchNotes);
+   note(universe.all.size()<10?"Fictional demonstration only.":"Offline snapshot • NAV dates vary. No orders, bank transfers or live quotes.");
+  }
+  void mixPage(){
+   screen("Portfolio mix");
+   Map<String,String> types=new HashMap<>();
+   for(Discovery.Fund f:universe.all){
+    String type=f.value(2).replaceFirst("^[^(]*[(]","").replace(")","");
+    types.putIfAbsent(f.key,type);
+   }
+   Map<String,Double> groups=new TreeMap<>();double total=0;
+   for(Map.Entry<String,Double> e:fundsNow().entrySet()){
+    String cat=types.getOrDefault(Market.key(e.getKey()),"Unmatched");
+    groups.merge(cat,e.getValue(),Double::sum);total+=e.getValue();
+   }
+   if(total<=0){note("Import a detailed fund statement first.");return;}
+   note("Weights use your saved mutual fund values. Categories match by scheme name and may group different investment styles. This is not underlying stock exposure.");
+   List<String> order=new ArrayList<>(groups.keySet());order.sort((a,b)->Double.compare(groups.get(b),groups.get(a)));
+   double[] ring=new double[Math.min(order.size(),5)];
+   for(int i=0;i<order.size();i++)ring[Math.min(i,4)]+=groups.get(order.get(i));
+   Plot graph=new Plot(this,1,ring,null,new String[]{""+order.size(),"categories"},0);
+   graph.setContentDescription("Category percentages listed below");put(graph);
+   for(int i=0;i<order.size();i++){
+    String name=order.get(i);double w=100*groups.get(name)/total;
+    line("● "+name,Review.num(w)+"%",Plot.palette[Math.min(i,4)]);
+   }
+   if(order.size()>5)note("The grey segment groups categories five and below.");
+   note("Before adding a new scheme, compare its role with the largest categories here. An absent category alone is not a reason to buy.");
+   link("Back to Discover","",this::discover);
+  }
+  long skipped(){
+   if(demo||!prefs().contains("date"))return 0;
+   Map<String,Long> m=instructions();return Steps.total(m)-Cycle.due(m,YearMonth.now(),doneKeys());
+  }
+  void cashPlan(){
+   screen("Your allocation");long amount=skipped();
+   section("This month • protect principal");
+   line("Accessible bank savings",money(amount),green);
+   if(!demo)for(String k:instructions().keySet())line(Cycle.title(k),"₹0 extra",ink);
+   line("All other funds","₹0",ink);
+   note("Keep bills and pending mandates covered. Check total deposits plus interest at each bank against applicable deposit insurance limits. No sale or switch is assumed.");
+   if(!demo)link("Check monthly skips","Confirm the amounts first",()->{actionView=0;dashboard(3);});
+   section("What if I accept losses?");
+   note("Illustration only. Six months of spending is an adjustable planning assumption via your expenses. Only surplus with a 10+ year horizon is modelled for equity.");
+   EditText amt=field("Amount available after bills (₹)",false),reserve=field("Other accessible reserves after bills (₹)",false),budget=field("Monthly essentials (₹)",false),years=field("Years until needed",false);
+   if(amount>0)amt.setText(""+amount);
+   if(!demo&&prefs().contains("budget"))budget.setText(""+Math.round(monthlyBudget()));
+   CheckBox risk=new CheckBox(this);risk.setText("Model a possible loss of 40% or more");risk.setTextColor(ink);put(risk);
+   btn("Calculate scenario",v->{
+    try{
+     long n=Long.parseLong(amt.getText().toString().trim());
+     long[] p=Discovery.plan(n,Long.parseLong(reserve.getText().toString().trim()),Long.parseLong(budget.getText().toString().trim()),risk.isChecked(),Long.parseLong(years.getText().toString().trim()));
+     details("Illustration • no changes", "Bank reserve  "+money(p[0])+"\nBroad equity index  "+money(p[1])+"\nRemaining reserve gap  "+money(p[2])+"\n\n"+(p[1]>0?"A hypothetical 40% fall would cost "+money(.4*p[1])+". Losses may be larger. Compare fees and index tracking before considering any fund.":"No equity in this scenario. Check horizon, risk and reserves first."));
+    }catch(Exception ex){alert("Use whole non-negative numbers and a positive monthly budget.");}
+   });
+   link("Research broad indices","Compare funds, no purchase",()->{lastSearch=universe.all.size()<10?"index":"nifty 50 index";searchMode=1;searchFunds();});
+   link("Back to Discover","",this::discover);
+  }
+  void researchNotes(){
+   screen("About the data");
+   if(universe.all.size()<10)note("Fictional schemes and generated monthly prices. Not actual market data.");
+   else note("AMFI NAVAll catalogue • December 2026. Selected direct growth histories from MFapi.in based on scheme codes. Static data, no network calls. Some classes have incomplete plan labels. Confirm the code with the provider.");
+   note("Rolling returns use every overlapping 3, 5 or 10 year window ending at a completed month-end. Median, range and share reaching 13% describe the past. The windows are not independent and cannot predict your odds.");
+   note("Risk uses up to 60 complete months. Drawdown measures peak to trough in observed NAVs. Volatility is the sample standard deviation of monthly returns × √12. Downside uses the root mean square of monthly losses, including zeros for positive months, × √12.");
+   note("Return / risk divides annualised compound return by volatility. It is not a Sharpe ratio. Compare similar funds over equal periods. Differences in track records, expenses and managers matter. Fees, management history and official benchmarks are shown only where verified.");
+   link("Discover & Invest","",this::discover);
+  }
+  void searchFunds(){
+   screen("Find a fund");
+   Set<String> held=new HashSet<>(),saved=new HashSet<>();
+   if(!demo){
+    for(String n:fundsNow().keySet())held.add(Market.key(n));
+    for(String n:logbook().getString("watch","").split("\\|"))if(!n.isEmpty())saved.add(Market.key(n));
+    saved.addAll(held);
+   }
+   if(compareWith!=null)link("Comparing with "+compareWith.name,"Tap to clear comparison",()->{compareWith=null;searchFunds();});
+   chips(new String[]{"All","History","Mine"},searchMode,i->{searchMode=i;lastSearch="";searchFunds();});
+   EditText query=words("Fund, category or AMFI code",lastSearch);
+   note("History shows plans with risk data. Mine matches saved scheme names across plan variants.");
+   LinearLayout results=new LinearLayout(this);results.setOrientation(1);put(results);
+   int[] offset={0};
+   Runnable render=new Runnable(){
+    public void run(){
+     lastSearch=query.getText().toString();
+     List<Discovery.Fund> found=universe.search(lastSearch,searchMode,saved);
+     results.removeAllViews();LinearLayout original=page;page=results;
+     int start=offset[0],end=Math.min(found.size(),start+15);
+     note(found.isEmpty()?"No matches in this view. Try All or a shorter name.":(start+1)+"–"+end+" of "+found.size());
+     if(start>0)btn("Previous",v->{offset[0]-=15;run();});
+     for(Discovery.Fund f:found.subList(start,end)){
+      String flag=held.contains(f.key)?"Held scheme  ·  ":saved.contains(f.key)?"Watchlist  ·  ":"";
+      link(f.name,flag+f.info()+(f.history()?"  ·  History":""),()->profile(f));
+     }
+     if(end<found.size())btn("Next 15",v->{offset[0]+=15;run();((ScrollView)original.getParent()).scrollTo(0,0);});
+     page=original;
+    }
+   };
+   query.addTextChangedListener(new android.text.TextWatcher(){
+    public void onTextChanged(CharSequence s,int a,int b,int c){}
+    public void beforeTextChanged(CharSequence s,int a,int b,int c){}
+    public void afterTextChanged(android.text.Editable e){offset[0]=0;render.run();}
+   });render.run();
+   link("Back to Discover","",this::discover);
+  }
+  void profile(Discovery.Fund f){
+   screen("Fund details");
+   put(label(f.name,20,ink,true));note(f.info()+"\n"+f.value(2));
+   line("NAV • "+f.value(6),f.value(5),ink);
+   try{if(Bank.date(f.value(6)).isBefore(java.time.LocalDate.now().minusDays(10)))note("Older NAV • verify that this plan is still available.");}catch(Exception e){note("Confirm this NAV date before use.");}
+   txt("Protection plan • ₹0 new money",15,green,mint);
+   note("A mutual fund can lose principal. Check its latest Riskometer and availability before investing.");
+   if(!demo&&Cycle.held(f.name,fundsNow().keySet()))note("Already held at scheme level. Check the exact plan and option before comparing.");
+   if(f.history()){
+    if(compareWith!=null&&!compareWith.code.equals(f.code))btn("Compare both",v->compareFunds(compareWith,f));
+    btn("Choose a fund to compare",v->{compareWith=f;lastSearch="";searchMode=1;searchFunds();});
+    historyCard(f);
+   }else note("Catalogue entry only. No return or risk history installed for this plan.");
+   link("Search again","",this::searchFunds);link("About these metrics","",this::researchNotes);
+  }
+  void historyCard(Discovery.Fund f){
+   section("Rolling annual returns");
+   note("NAV history "+f.value(7)+" to "+f.value(8)+" • final partial month excluded.");
+   for(int i=9;i<=11;i++)txt(new int[]{3,5,10}[i-9]+" years\n"+f.value(i),15,ink,white);
+   section("Risk  •  "+(f.trend().length-1)+" months");
+   line("Worst drawdown",f.value(12),red);
+   line("Annual volatility",f.value(13),ink);
+   line("Downside deviation",f.value(14),ink);
+   line("Annualised return",f.value(16),ink);
+   line("Return / volatility",f.value(15),ink);
+   note(f.value(18).isEmpty()?"Fees, manager record and official benchmark unavailable here. Check the latest AMC factsheet.":f.value(18));
+  }
+  void compareFunds(Discovery.Fund a,Discovery.Fund b){
+   screen("Compare funds");
+   put(label("A  •  "+a.name,16,green,true));put(label("B  •  "+b.name,16,0xff5265ce,true));
+   double[] x=a.trend(),y=b.trend();int n=Math.min(x.length,y.length);
+   if(a.value(8).substring(0,7).equals(b.value(8).substring(0,7))){
+    x=Discovery.align(x,n);y=Discovery.align(y,n);
+    note("Growth of ₹100 over "+(n-1)+" complete months. Green A and blue B.");
+    Plot p=new Plot(this,2,x,y,new String[]{"End","Start"},0);p.setContentDescription("A "+money(x[n-1])+" B "+money(y[n-1]));put(p);
+    line("Final value • A / B",money(x[n-1])+" / "+money(y[n-1]),ink);
+   }
+   note("Each fund’s own history follows. A / B. Different periods can distort comparisons.");
+   line("Risk window (months)",(a.trend().length-1)+" / "+(b.trend().length-1),ink);
+   String[] labels={"3y median","5y median","10y median","Worst decline","Volatility","Downside","Return / risk","Annualised return"};
+   for(int i=9;i<=16;i++)line(labels[i-9],a.value(i).replace("Insufficient history","—").split(" ")[0]+" / "+b.value(i).replace("Insufficient history","—").split(" ")[0],ink);
+   link("Choose another","",this::searchFunds);
+   link("Finish comparison","",()->{compareWith=null;discover();});
+  }
+
   void investments(){
+   discoverEntry();
    if(!demo){link("Investment tools","Prices, overlap and tax before selling",this::tools);buckets();}
    if(book.rows.isEmpty()){
     section("Your investments");note("Import one fund statement and an optional stock report together. You can also enter balances manually.");

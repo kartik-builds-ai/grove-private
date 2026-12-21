@@ -25,7 +25,7 @@ def package(tmp):
     if not api.is_file() or not tools.is_dir():
         sys.exit("Set ANDROID_HOME or supply ANDROID_JAR and BUILD_TOOLS.")
     classes = tmp / "app"
-    compile_java(classes, "src/Main.java","src/SafeData.java","src/Vault.java","src/Plot.java","src/Inbox.java","src/Sip.java","src/Pulse.java","src/Ledger.java","src/Coach.java","src/Steps.java","src/Cycle.java","src/Insights.java","src/Market.java","src/Bank.java","src/Series.java","src/Bell.java", "src/Book.java","src/Review.java","src/Groww.java","src/Performance.java", libraries=("-classpath", api))
+    compile_java(classes, "src/Main.java","src/Discovery.java","src/SafeData.java","src/Vault.java","src/Plot.java","src/Inbox.java","src/Sip.java","src/Pulse.java","src/Ledger.java","src/Coach.java","src/Steps.java","src/Cycle.java","src/Insights.java","src/Market.java","src/Bank.java","src/Series.java","src/Bell.java", "src/Book.java","src/Review.java","src/Groww.java","src/Performance.java", libraries=("-classpath", api))
     run("jar", "cf", tmp / "app.jar", "-C", classes, ".")
     run("java", "-cp", tools / "lib/d8.jar", "com.android.tools.r8.D8",
         "--lib", api, "--min-api", "26", "--output", tmp / "dex.zip", tmp / "app.jar")
@@ -34,6 +34,7 @@ def package(tmp):
     run(tools / ("aapt2" + exe), "link", "-I", api, "--manifest", "AndroidManifest.xml", "-o", raw,tmp/"res.zip")
     with zipfile.ZipFile(raw, "a") as target, zipfile.ZipFile(tmp / "dex.zip") as dex:
         target.writestr("classes.dex", dex.read("classes.dex"))
+        target.write("assets/discover.tsv", "assets/discover.tsv", compress_type=zipfile.ZIP_DEFLATED)
     Path("build").mkdir(exist_ok=True)
     output = Path("build/grove-unsigned.apk")
     run(tools / ("zipalign" + exe), "-f", "4", raw, output)
@@ -47,6 +48,8 @@ permissions = {item.attrib["{http://schemas.android.com/apk/res/android}name"]
 if "android.permission.USE_BIOMETRIC" not in permissions or "android.permission.INTERNET" in permissions:
     sys.exit("Unexpected biometric or network permission configuration")
 
+import research
+research.demo()
 with tempfile.TemporaryDirectory() as folder:
     tmp = Path(folder)
     core = [p for p in sorted(Path("src").glob("*.java"))

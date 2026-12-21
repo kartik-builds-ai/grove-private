@@ -64,7 +64,7 @@ class Plot extends View {
    p.setColor(color);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(2.5f*d);c.drawPath(line,p);
    p.setStyle(Paint.Style.FILL);c.drawCircle(x,y,4*d,p);
   }
-  label(c,"Now",18*d,h-7*d,muted,12);label(c,labels[0],w-30*d,h-7*d,muted,12);
+  label(c,labels.length>1?labels[1]:"Now",18*d,h-7*d,muted,12);label(c,labels[0],w-30*d,h-7*d,muted,12);
  }
  static String shorten(double v){return v>=100000?String.format(java.util.Locale.US,"%.1fL",v/100000):v>=1000?String.format(java.util.Locale.US,"%.1fk",v/1000):""+Math.round(v);}
 }

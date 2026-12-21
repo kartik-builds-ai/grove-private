@@ -1,4 +1,4 @@
-# Groove Finance 8.0.1
+# Groove Finance 9.0
 
 An offline Android planner for people who want to understand spending and investments without linking brokerage or bank credentials. Built in Java for Android 8 and later.
 
@@ -8,6 +8,16 @@ An offline Android planner for people who want to understand spending and invest
 2. Compare six months of fictional expenses and inspect the sample portfolio. The three example positions cost ₹188,000 and have a combined value of ₹199,800.
 3. Exit the sample. Under **Actions → Plan**, add a fictional monthly contribution using the mandate editor. Mark one instalment skipped and switch to the next month. The regular amount stays intact.
 4. For a file-based test, import [the synthetic portfolio](examples/demo.csv) or compare [two synthetic fund disclosures](examples/overlap.csv) under **Fund overlap**. The common weight is 35%.
+
+## Discover & Invest
+
+Open **Home → Discover & Invest → Find a fund**. The public build generates three fictional schemes locally using `research.py`. Search for **index**, open a result, select **Choose a fund to compare**, then select the other index and compare. The chart rebases both series to 100 over the same recent period. The risk table labels the window for each fund.
+
+**Where should this go?** starts from skipped contributions. With the protection preference, the whole amount stays accessible. Try a hypothetical ₹4,000 surplus, ₹58,000 in separate reserves, ₹10,000 in monthly essentials and 12 years. With the loss scenario enabled, the example reserves ₹2,000 to reach six months of essentials and models ₹2,000 in broad equity. The six-month buffer and ten-year horizon are planning assumptions. No instructions are sent to a broker.
+
+The offline analysis calculates the distribution of annualised returns over overlapping 3-, 5- and 10-year periods using month ends. It excludes the current partial month. Risk statistics cover up to 60 complete months. Drawdown uses available observations, monthly in the synthetic example. Downside deviation uses the root mean square of monthly negative returns with gains set to zero, annualised by √12. Return divided by volatility is a descriptive ratio. It is not a forecast or a Sharpe ratio.
+
+The demo contains no downloaded market files or personal holdings. Its generated data cannot validate investment performance. Actual availability, fees, manager tenure and benchmark tracking require current issuer disclosures.
 
 ## How it works
 
@@ -24,7 +34,7 @@ Install Python 3.9+ and JDK 17 with java, javac and jar on PATH. Run from the pr
 python build.py
 ~~~
 
-This compiles the calculation classes and runs ten Java test programs with assertions enabled. Coverage includes refunds, duplicate alerts, competing debits, month rollover, spending outliers investment arithmetic, encrypted backup recovery, invalid backup rejection and reduced export checks.
+This compiles the calculation classes and runs eleven Java test programs with assertions enabled. Coverage includes refunds, duplicate alerts, competing debits, month rollover, spending outliers, rolling windows, investment arithmetic, encrypted backup recovery, invalid backup rejection and reduced export checks.
 
 For an unsigned APK, install Android SDK Platform 35 and Build Tools 35.0.1. Set ANDROID_HOME or supply ANDROID_JAR and BUILD_TOOLS directly.
 
