@@ -1,54 +1,45 @@
-﻿# Grove Private
+# Groove Finance
 
-**An offline Android portfolio planner for Indian investors.** Compare investment returns, model monthly contributions and plan a gradual move from fixed deposits into equity without connecting a brokerage account.
+An offline Android planner for people who want to understand spending and investments without linking brokerage or bank credentials. Built in Java for Android 8 and later.
 
-Java · Android 8.0+ · Python build script · No requested Android permissions
+## Try it in two minutes
 
-## Product decision
+1. Launch the demo and tap **Explore a sample**. No inbox permission or bank files are needed.
+2. Compare six months of fictional expenses and inspect the sample portfolio. The three example positions cost ₹188,000 and have a combined value of ₹199,800.
+3. Exit the sample. Under **Actions → Plan**, add a fictional monthly contribution using the mandate editor. Mark one instalment skipped and switch to the next month. The regular amount stays intact.
+4. For a file-based test, import [the synthetic portfolio](examples/demo.csv) or compare [two synthetic fund disclosures](examples/overlap.csv) under **Fund overlap**. The common weight is 35%.
 
-The central trade-off was convenience versus privacy. Live account syncing would require provider integrations and session management. Grove instead accepts manually entered balances or CSV files selected through Android. Switching away clears the working view, so users should gather their files before starting. A Markdown report is saved only through an explicit export.
+## How it works
 
-## Two-minute demo
-
-1. Open **Choose one or more CSVs** and select [demo.csv](examples/demo.csv). All example data is synthetic.
-2. Check the totals. The sample has INR 50,000 invested, INR 56,100 in current value and INR 4,000 in planned monthly contributions. The simple gain is 12.2%. Annualized return depends on the valuation date.
-3. Open **Plan future investments**. Enter a monthly budget of INR 4,000, a maturing deposit of INR 120,000 and a reserve of INR 48,000.
-4. Choose 24 months. The monthly allocation rises to INR 7,000 for two years, then returns to INR 4,000. The transfer reallocates existing wealth, so counting it as new savings would overstate portfolio growth.
-
-## How the model works
-
-| Question | Implementation |
-| --- | --- |
-| How did irregular deposits perform? | Solve for the annual rate that grows dated contributions to today's value using bisection and actual days divided by 365. Missing dates or an unbracketed solution return unavailable. |
-| What could recurring contributions grow to? | Convert an effective annual rate to a monthly rate and add month-end contributions. Compare 8% and 13% scenarios over 1, 5, 10, 15 or 20 years. |
-| What can be transferred from a deposit? | Subtract the protected reserve and divide the remainder across 18 or 24 months. Reject a reserve larger than the deposit. |
-| What if equities fall? | Apply a hypothetical 35% decline to the equity portion of one month's allocation, with gold held flat. |
-
-[Book.java](src/Book.java) contains the financial model and CSV parser. [Main.java](src/Main.java) handles native Android views, lifecycle events and document selection. The model can be tested without an emulator.
+- **Reconciliation** uses statement rows as the spending ledger for that session. SMS helps classify transactions. Competing matches stay ambiguous instead of assigning the first matching amount.
+- **Spending review** compares the current period with up to six prior months using a median and median absolute deviation. A tagged one-off stays in actual spending but leaves the routine estimate.
+- **Investments** include XIRR, SIP projections and overlap by security identifier. Overlap sums the smaller reported percentage for each shared ISIN on the same date.
+- **Monthly checklist** separates a skipped instalment from permanent changes. The app never places orders.
 
 ## Build and test
 
-Use Python 3.9+ and JDK 17 with java, javac and jar on PATH. From the project root run
+Install Python 3.9+ and JDK 17 with java, javac and jar on PATH. Run from the project root.
 
 ~~~sh
 python build.py
 ~~~
 
-For Android packaging, install SDK Platform 35 and Build Tools 35.0.1 and set ANDROID_HOME to the SDK directory. Alternatively set ANDROID_JAR and BUILD_TOOLS directly.
+This compiles the calculation classes and runs nine Java test programs with assertions enabled. Coverage includes refunds, duplicate alerts, competing debits, month rollover, spending outliers and investment arithmetic.
+
+For an unsigned APK, install Android SDK Platform 35 and Build Tools 35.0.1. Set ANDROID_HOME or supply ANDROID_JAR and BUILD_TOOLS directly.
 
 ~~~sh
 python build.py --apk
 ~~~
 
-This runs the [model tests](tests/Test.java), compiles the app and produces build/grove-unsigned.apk. Sign with your own Android signing key before installation. Never commit keys or credentials. The build uses Android SDK tools directly and requires no third-party runtime libraries.
+The output is build/grove-unsigned.apk. Sign with your own local Android development key before installing. The demo has its own application ID, app.groove.portfolio.demo.
 
-## Scope and limitations
+## Privacy and limits
 
-- Use UTF-8 CSVs with Name, Invested and Current Value. Monthly SIP and Date are optional. Use YYYY-MM-DD and one row per deposit for XIRR. Enter each planned SIP only once.
-- The model assumes positive deposits and current valuations. Withdrawals, taxes, fees and live price feeds are outside its scope. The allocation is an illustrative fixed mix, not a suitability assessment or trading system.
-- The app requests no network permission and has no portfolio database. Files selected or exported through the system picker remain under the user's control. Exports are plain text.
-- Local checks covered the calculation model, Android packaging and manifest permissions. Device-level testing remains open.
+The manifest requests no Internet permission and disables Android backup. SMS reading is optional and grants broad inbox access when enabled. Android or installer restrictions may prevent SMS access. Notification permission is optional. Selected files are processed on the device. Saved positions, preferences, corrections and checklist state use app storage. Exported reports may be sensitive and remain wherever the user saves them.
 
-## AI-assisted development
+Use fictional data for demonstrations. This repository excludes the personal build, account history, signing material and device provisioning tools. SMS coverage and file formats vary. Matches are estimates, missing securities can understate overlap, and review labels are illustrative rules. Always confirm debits and transfers with the provider. No return is guaranteed.
 
-Kartik defined the user problem, privacy requirements, investment scenarios and product priorities. OpenAI Codex assisted with implementation, test development, debugging and documentation. The project demonstrates how product requirements translate into financial calculations and testable Android behavior.
+## Project ownership
+
+Kartik defined the user problem, privacy constraints, monthly decision workflow and acceptance criteria, and tested iterations on Android. OpenAI Codex assisted with implementation, tests, debugging and documentation.

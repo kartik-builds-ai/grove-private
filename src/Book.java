@@ -14,7 +14,7 @@ class Book {
 
   static class Lot {
     String name, date;
-    double cost, value, sip, t;
+    double cost, value, sip, t,units;
   }
 
   ArrayList<Lot> rows = new ArrayList<>();

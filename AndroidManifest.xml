@@ -1,6 +1,11 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="in.grove.privatefolio" android:versionCode="2" android:versionName="1.1">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.groove.portfolio.demo" android:versionCode="20" android:versionName="7.2">
 <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34"/>
-<application android:allowBackup="false" android:label="Grove Private" android:theme="@android:style/Theme.Material.Light.NoActionBar" android:usesCleartextTraffic="false">
-<activity android:name=".Main" android:exported="true" android:excludeFromRecents="true" android:configChanges="orientation|screenSize|keyboardHidden">
+<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+<uses-permission android:name="android.permission.VIBRATE"/>
+<uses-permission android:name="android.permission.READ_SMS"/>
+<uses-feature android:name="android.hardware.telephony" android:required="false"/>
+<application android:allowBackup="false" android:label="@string/app_name" android:icon="@mipmap/groove" android:roundIcon="@mipmap/groove" android:theme="@android:style/Theme.Material.Light.NoActionBar" android:usesCleartextTraffic="false">
+<service android:name="in.grove.privatefolio.Bell" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="false"/>
+<activity android:name="in.grove.privatefolio.Main" android:exported="true" android:label="@string/app_name" android:icon="@mipmap/groove" android:configChanges="orientation|screenSize|keyboardHidden">
 <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
 </activity></application></manifest>

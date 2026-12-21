@@ -14,3 +14,12 @@ local.properties
 .idea/
 *.iml
 __pycache__/
+*.xlsx
+*.xls
+*.in
+*.pdf
+*.log
+*.zip
+*.db
+*.sqlite
+!examples/overlap.csv

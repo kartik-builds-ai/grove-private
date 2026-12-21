@@ -25,12 +25,13 @@ def package(tmp):
     if not api.is_file() or not tools.is_dir():
         sys.exit("Set ANDROID_HOME or supply ANDROID_JAR and BUILD_TOOLS.")
     classes = tmp / "app"
-    compile_java(classes, "src/Main.java", "src/Book.java", libraries=("-classpath", api))
+    compile_java(classes, "src/Main.java","src/Plot.java","src/Inbox.java","src/Sip.java","src/Pulse.java","src/Ledger.java","src/Coach.java","src/Steps.java","src/Cycle.java","src/Insights.java","src/Market.java","src/Bank.java","src/Series.java","src/Bell.java", "src/Book.java","src/Review.java","src/Groww.java","src/Performance.java", libraries=("-classpath", api))
     run("jar", "cf", tmp / "app.jar", "-C", classes, ".")
     run("java", "-cp", tools / "lib/d8.jar", "com.android.tools.r8.D8",
         "--lib", api, "--min-api", "26", "--output", tmp / "dex.zip", tmp / "app.jar")
+    run(tools / ("aapt2"+exe),"compile","--dir","res","-o",tmp/"res.zip")
     raw = tmp / "raw.apk"
-    run(tools / ("aapt2" + exe), "link", "-I", api, "--manifest", "AndroidManifest.xml", "-o", raw)
+    run(tools / ("aapt2" + exe), "link", "-I", api, "--manifest", "AndroidManifest.xml", "-o", raw,tmp/"res.zip")
     with zipfile.ZipFile(raw, "a") as target, zipfile.ZipFile(tmp / "dex.zip") as dex:
         target.writestr("classes.dex", dex.read("classes.dex"))
     Path("build").mkdir(exist_ok=True)
@@ -41,7 +42,12 @@ def package(tmp):
 
 with tempfile.TemporaryDirectory() as folder:
     tmp = Path(folder)
-    compile_java(tmp / "tests", "src/Book.java", "tests/Test.java")
-    run("java", "-ea", "-cp", tmp / "tests", "in.grove.privatefolio.Test")
+    core = [p for p in sorted(Path("src").glob("*.java"))
+            if p.stem not in {"Main", "Plot", "Bell"}]
+    tests = sorted(Path("tests").glob("*.java"))
+    compile_java(tmp / "tests", *core, *tests)
+    for test in tests:
+        run("java", "-ea", "-cp", tmp / "tests", "in.grove.privatefolio." + test.stem)
+    print(f"{len(tests)} test programs passed", flush=True)
     if "--apk" in sys.argv:
         package(tmp)
