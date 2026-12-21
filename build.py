@@ -25,7 +25,7 @@ def package(tmp):
     if not api.is_file() or not tools.is_dir():
         sys.exit("Set ANDROID_HOME or supply ANDROID_JAR and BUILD_TOOLS.")
     classes = tmp / "app"
-    compile_java(classes, "src/Main.java","src/Plot.java","src/Inbox.java","src/Sip.java","src/Pulse.java","src/Ledger.java","src/Coach.java","src/Steps.java","src/Cycle.java","src/Insights.java","src/Market.java","src/Bank.java","src/Series.java","src/Bell.java", "src/Book.java","src/Review.java","src/Groww.java","src/Performance.java", libraries=("-classpath", api))
+    compile_java(classes, "src/Main.java","src/SafeData.java","src/Vault.java","src/Plot.java","src/Inbox.java","src/Sip.java","src/Pulse.java","src/Ledger.java","src/Coach.java","src/Steps.java","src/Cycle.java","src/Insights.java","src/Market.java","src/Bank.java","src/Series.java","src/Bell.java", "src/Book.java","src/Review.java","src/Groww.java","src/Performance.java", libraries=("-classpath", api))
     run("jar", "cf", tmp / "app.jar", "-C", classes, ".")
     run("java", "-cp", tools / "lib/d8.jar", "com.android.tools.r8.D8",
         "--lib", api, "--min-api", "26", "--output", tmp / "dex.zip", tmp / "app.jar")
@@ -40,10 +40,17 @@ def package(tmp):
     run(tools / ("aapt2" + exe), "dump", "permissions", output)
 
 
+import xml.etree.ElementTree as ET
+manifest = ET.parse("AndroidManifest.xml")
+permissions = {item.attrib["{http://schemas.android.com/apk/res/android}name"]
+               for item in manifest.findall("uses-permission")}
+if "android.permission.USE_BIOMETRIC" not in permissions or "android.permission.INTERNET" in permissions:
+    sys.exit("Unexpected biometric or network permission configuration")
+
 with tempfile.TemporaryDirectory() as folder:
     tmp = Path(folder)
     core = [p for p in sorted(Path("src").glob("*.java"))
-            if p.stem not in {"Main", "Plot", "Bell"}]
+            if p.stem not in {"Main", "Plot", "Bell", "Vault"}]
     tests = sorted(Path("tests").glob("*.java"))
     compile_java(tmp / "tests", *core, *tests)
     for test in tests:

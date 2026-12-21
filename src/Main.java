@@ -91,6 +91,8 @@ public class Main extends Activity {
   }
   protected void onSaveInstanceState(Bundle b){ b.clear(); }
   protected void onPause(){
+    foreground=false;accepted=false;vault=null;
+    if(modal!=null){modal.dismiss();modal=null;}
     bank=null;marketResult="";audit=null;rev=null;pulse=null;book=null;queue=null;smsInfo="";demo=false;month=null;filter=0;page=null;
     setContentView(new View(this));super.onPause();
   }
@@ -165,7 +167,7 @@ public class Main extends Activity {
     LinearLayout frame=new LinearLayout(this);frame.setOrientation(1);frame.setBackgroundColor(paper);
     LinearLayout top=rowBox();top.setPadding(dp(18),dp(12),dp(18),dp(10));
     ImageView icon=new ImageView(this);icon.setImageDrawable(getApplicationInfo().loadIcon(getPackageManager()));top.addView(icon,dp(32),dp(32));
-    flex(top,label("  Groove",21,ink,true));TextView tag=label(demo?"Sample data":"●  Offline",13,green,true);top.addView(tag);frame.addView(top);
+    flex(top,label("  Groove",21,ink,true));TextView tag=label("Hide  ◉",15,green,true);tag.setPadding(dp(10),dp(12),dp(10),dp(12));tag.setOnClickListener(v->shield("Hidden. Unlock to reload saved data."));top.addView(tag);frame.addView(top);
     ScrollView sc=new ScrollView(this);page=new LinearLayout(this);page.setOrientation(1);page.setPadding(dp(16),dp(8),dp(16),dp(20));
     page.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
     if(Build.VERSION.SDK_INT>=30)page.setImportantForContentCapture(View.IMPORTANT_FOR_CONTENT_CAPTURE_NO_EXCLUDE_DESCENDANTS);
@@ -327,7 +329,7 @@ public class Main extends Activity {
           Review.Entry replacement=temp.entries.get(0);
           replacement.key=old.key;replacement.brand=old.brand;
           if(persist.isChecked()&&!old.key.isEmpty()){
-           getSharedPreferences("corrections",0).edit().putString(old.key,t+","+k).apply();
+           vault.group("corrections").edit().putString(old.key,t+","+k).apply();
            replacement.reason="Your saved classification";
           }
           rev.entries.set(rev.entries.indexOf(old),replacement);
@@ -342,6 +344,10 @@ public class Main extends Activity {
   void advance(){queue.remove(0);rev.candidates=queue.size();if(queue.isEmpty())review();else entry(queue.get(0),true);}
   public void onRequestPermissionsResult(int request,String[] names,int[] grants){
     super.onRequestPermissionsResult(request,names,grants);
+    if(!foreground||vault==null){afterUnlock=()->permissionDone(request);return;}
+    permissionDone(request);
+  }
+  void permissionDone(int request){
     if(request==7){
       if(!allowed()){home();smsAccess();}
       else {home();scanInbox();}
@@ -366,16 +372,169 @@ public class Main extends Activity {
     btn("App settings",v->startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName()))));
   }
   void askSms(){
-    new AlertDialog.Builder(this).setTitle("Build your dashboard from SMS?")
+    dialog().setTitle("Build your dashboard from SMS?")
     .setMessage("Android grants broad inbox access. On open, Groove checks incoming SMS for payments. Numeric sender alerts are checked for review. RCS chats are excluded. Only estimated dates, types, categories and amounts are kept in memory. No uploads or automatic saves. Revoke SMS access in Settings to stop automatic scans.")
     .setPositiveButton("Allow scan",(d,i)->requestPermissions(new String[]{android.Manifest.permission.READ_SMS},7))
     .setNegativeButton("Cancel",null).show();
   }
-  protected void onResume(){
-    super.onResume();
-    if(Bell.allowed(this)&&getSharedPreferences("alerts",0).getBoolean("daily",true)&&getSystemService(android.app.job.JobScheduler.class).getPendingJob(Bell.id)==null)scheduleCheck();
-    if(rev==null){home();if(allowed())scanInbox();}
+  Vault vault;
+  boolean foreground,asking,accepted;
+  Runnable afterUnlock;
+  Dialog modal;
+  CancellationSignal cancelAuth;
+  AlertDialog.Builder dialog(){
+   return new AlertDialog.Builder(this){
+    public AlertDialog show(){
+     AlertDialog d=create();modal=d;
+     if(d.getWindow()!=null)d.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+     d.show();return d;
+    }
+   };
   }
+  void shield(String message){
+   rev=null;book=null;pulse=null;audit=null;queue=null;bank=null;marketResult="";smsInfo="";vault=null;
+   if(modal!=null){modal.dismiss();modal=null;}
+   screen("Groove locked");
+   note(message);
+   btn("Unlock",v->unlock());
+  }
+  void authenticateOK(){
+   asking=false;accepted=true;if(foreground)enter();
+  }
+  void unlock(){
+   if(!foreground||asking||vault!=null)return;
+   KeyguardManager km=getSystemService(KeyguardManager.class);
+   if(!km.isDeviceSecure()){shield("Set a phone PIN or password in Android settings first.");return;}
+   asking=true;
+   if(Build.VERSION.SDK_INT>=30){
+    cancelAuth=new CancellationSignal();
+    new android.hardware.biometrics.BiometricPrompt.Builder(this)
+      .setTitle("Unlock Groove").setSubtitle("Use your fingerprint or phone screen lock")
+      .setAllowedAuthenticators(android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG|
+       android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+      .build().authenticate(cancelAuth,getMainExecutor(),new android.hardware.biometrics.BiometricPrompt.AuthenticationCallback(){
+        public void onAuthenticationSucceeded(android.hardware.biometrics.BiometricPrompt.AuthenticationResult result){
+         if(!isDestroyed()&&asking)authenticateOK();
+        }
+        public void onAuthenticationError(int code,CharSequence msg){asking=false;accepted=false;}
+      });
+   }else{
+    Intent auth=km.createConfirmDeviceCredentialIntent("Unlock Groove",null);
+    if(auth==null){asking=false;return;}startActivityForResult(auth,81);
+   }
+  }
+  void enter(){
+   if(!foreground||!accepted)return;
+   accepted=false;
+   try{vault=new Vault(this);}
+   catch(Exception e){shield("Could not open encrypted data. Do not uninstall or clear storage. Check device storage and retry.");return;}
+   Runnable next=afterUnlock;afterUnlock=null;
+   home();
+   if(next!=null)next.run();else if(allowed())scanInbox();
+  }
+  protected void onResume(){
+   super.onResume();foreground=true;
+   if(Bell.allowed(this)&&getSharedPreferences("alerts",0).getBoolean("daily",true)&&getSystemService(android.app.job.JobScheduler.class).getPendingJob(Bell.id)==null)scheduleCheck();
+   if(accepted){enter();return;}
+   if(vault==null){shield("Unlock before viewing data or scanning SMS.");unlock();}
+  }
+  protected void onDestroy(){
+   if(cancelAuth!=null)cancelAuth.cancel();
+   if(pending!=null)Arrays.fill(pending,(byte)0);
+   afterUnlock=null;super.onDestroy();
+  }
+  void privateReport(){
+   String text=SafeData.prompt(rev);
+   screen("AI summary");
+   note("Only rounded monthly totals from the last 12 completed months. No names, free text, specific dates, identifiers or individual transactions. Totals may still be recognisable. This file is plain text.");
+   if(text.isEmpty())note("No completed months with entries in this window.");
+   else{txt(text,14,ink,white);btn("Save summary locally",v->saveText(text));}
+   btn("Back",v->dashboard(4));
+  }
+  void security(){
+   screen("Security & backup");
+   note("Device lock required. Saved portfolio, SIP choices, watchlist, merchant rules and corrections are encrypted. Hide on the dashboard locks the whole screen.");
+   btn("Create encrypted backup",v->password(null));
+   btn("Check or restore a backup",v->startActivityForResult(
+      new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_LOCAL_ONLY,true),83));
+   note("Backups include saved records only. Unsaved imports, raw messages, Android permissions and reminder settings are excluded. Choose a local folder. Losing the passphrase makes the backup unrecoverable.");
+   btn("Preview reduced AI summary",v->privateReport());
+   btn("Back",v->dashboard(4));
+  }
+  EditText passField(String hint){
+   EditText p=field(hint,false);
+   p.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+   p.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);p.setSaveEnabled(false);
+   p.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);return p;
+  }
+  void password(byte[] backup){
+   boolean create=backup==null;
+   screen(create?"Encrypt backup":"Check backup");
+   note("Use a unique passphrase of at least 16 characters. Keep it in your password manager. Do not share it in chat.");
+   EditText a=passField("Backup passphrase"),b=create?passField("Repeat passphrase"):null;
+   Button go=new Button(this);go.setText(create?"Encrypt and choose location":"Verify and preview");put(go);
+   go.setOnClickListener(v->{
+    if(a.length()<16||create&&!android.text.TextUtils.equals(a.getText(),b.getText())){alert("Check the length and matching passphrase.");return;}
+    char[] pass=new char[a.length()];a.getText().getChars(0,a.length(),pass,0);a.setText("");if(create)b.setText("");
+    go.setEnabled(false);go.setText("Working…");
+    Vault current=vault;LinearLayout session=page;
+    SafeData snapshot=current.data;
+    new Thread(()->{
+     try{
+      if(create){
+       byte[] sealed=snapshot.backup(pass);
+       runOnUiThread(()->{
+        if(vault!=current||page!=session)return;
+        pending=sealed;
+        startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+          .setType("application/octet-stream").putExtra(Intent.EXTRA_LOCAL_ONLY,true)
+          .putExtra(Intent.EXTRA_TITLE,"Groove-backup.grv"),82);
+       });
+      }else{
+       SafeData restored=SafeData.restore(backup,pass);Vault.validate(restored);
+       runOnUiThread(()->{
+        if(vault!=current||page!=session)return;
+        screen("Backup verified");
+        note((restored.positions.length>0?"Contains a saved portfolio.":"No saved portfolio in this backup.")+" Restore replaces all saved records including corrections and checklist choices.");
+        btn("Keep current data",x->security());
+        btn("Restore saved records",x->dialog().setTitle("Replace saved records?").setMessage("Current records will be overwritten. Save a backup of them first if needed.")
+         .setNegativeButton("Cancel",null).setPositiveButton("Replace",(d,i)->{
+          if(vault!=current)return;
+          try{current.save(restored);home();alert("Restored");}catch(Exception failure){alert("Restore failed. Check storage.");}
+         }).show());
+       });
+      }
+     }catch(Exception ex){runOnUiThread(()->{if(vault==current&&page==session){alert("Check passphrase, backup format or storage.");password(backup);}});}
+     finally{Arrays.fill(pass,'\0');}
+    }).start();
+   });
+   btn("Cancel",v->security());
+  }
+  protected void onActivityResult(int req,int code,Intent data){
+   super.onActivityResult(req,code,data);
+   if(req==81){asking=false;if(code==RESULT_OK)authenticateOK();return;}
+   afterUnlock=()->{
+    if(req==82||req==83){
+     try{
+      if(code==RESULT_OK&&data!=null){
+       Uri uri=data.getData();
+       if(req==82){
+        if(pending==null)throw new IOException();
+        try(OutputStream out=getContentResolver().openOutputStream(uri,"wt")){out.write(pending);}
+        try(InputStream in=getContentResolver().openInputStream(uri)){if(!Arrays.equals(pending,SafeData.read(in)))throw new IOException();}
+        alert("Encrypted backup saved and read back");
+       }else{
+        try(InputStream in=getContentResolver().openInputStream(uri)){password(SafeData.read(in));return;}
+       }
+      }
+     }catch(Exception e){alert("Backup could not be verified. Keep your previous backup.");}
+     finally{if(pending!=null)Arrays.fill(pending,(byte)0);pending=null;}
+     security();return;
+    }
+    handleFile(req,code,data);
+   };
+  }
+
   void scanInbox(){
     final Review session=rev;
     if(session.scanned||!session.entries.isEmpty())return;
@@ -384,9 +543,10 @@ public class Main extends Activity {
     note("Scanning your SMS inbox on this phone. Older messages can take a moment. Switching apps stops this scan.");
     TextView status=new TextView(this);status.setTextColor(ink);put(status);
     btn("Skip scan",v->{session.scanned=false;if(bank!=null){bank.merge(session);pulse.ledger.reconcile(session.entries);}review();});
+    final Vault scanVault=vault;
     new Thread(()->{
       Inbox data=new Inbox();
-      for(Map.Entry<String,?> rule:getSharedPreferences("merchants",0).getAll().entrySet())data.custom.put(rule.getKey(),rule.getValue().toString());
+      for(Map.Entry<String,?> rule:scanVault.group("merchants").getAll().entrySet())data.custom.put(rule.getKey(),rule.getValue().toString());
       try(android.database.Cursor cur=getContentResolver().query(android.provider.Telephony.Sms.Inbox.CONTENT_URI,new String[]{"date","address","body","_id"},null,null,"date DESC")){
         if(cur==null)throw new java.io.IOException();
         while(cur.moveToNext()){
@@ -400,7 +560,7 @@ public class Main extends Activity {
           data.accept(java.time.Instant.ofEpochMilli(cur.getLong(0)).atZone(java.time.ZoneId.systemDefault()).toLocalDate(),from,cur.getString(2));
           if(data.items.size()>before){
             Review.Entry e=data.items.get(before);e.key="v1_"+cur.getLong(3)+"_"+cur.getLong(0);
-            String saved=getSharedPreferences("corrections",0).getString(e.key,null);
+            String saved=scanVault.group("corrections").getString(e.key,null);
             if(saved!=null){
              String[] parts=saved.split(",");
              if(parts.length>=2){e.type=parts[0];e.cat=parts[1];if(parts.length==3)e.event=parts[2];e.reason=e.event.isEmpty()?"Your saved classification":e.event;e.mandate=false;e.duplicate=false;e.ambiguous=true;}
@@ -431,56 +591,26 @@ public class Main extends Activity {
     if(i>offset+25)btn("Next",v->heldList(offset+25));
   }
 
-  void context(){
-    screen("Ask any AI");
-    note("Optional • use fund names, never account numbers or passwords. No file leaves Grove automatically.");
-    EditText q=words("Your question, or use the default review",rev.question),goal=words("Goal, target amount and year",rev.goal);
-    note("Risk tolerance");
-    Spinner risk=choices(new String[]{"Unknown","Low","Moderate","High"},rev.risk);
-    EditText liquid=field("Liquid reserve ₹",false),costs=field("Monthly essentials ₹",false),debt=field("Debt outstanding ₹",false);
-    liquid.setText(rev.reserve);costs.setText(rev.essential);debt.setText(rev.debt);
-    btn("Preview full report & prompt",v->{
-      try{
-        String a=liquid.getText().toString(),b=costs.getText().toString(),d=debt.getText().toString();
-        for(String n:new String[]{a,b,d})if(!n.isEmpty())Review.paise(n);
-        rev.reserve=a;rev.essential=b;rev.debt=d;rev.goal=goal.getText().toString();rev.risk=risk.getSelectedItem().toString();rev.question=q.getText().toString();
-        String md=rev.report(book)+"\n\n"+smsInfo+"\nSMS classifications are estimates. Check for missing records and self transfers."+brief();
-        screen("Check before sharing");
-        note("Plain text includes dates, amounts, holdings and your question. Review for identifiers. Uploading to an AI shares financial data with its provider. Verify current facts before acting. Saving or cancelling the picker clears this session.");
-        btn("Edit context",x->context());btn("Back to review",x->review());
-        btn("Save Markdown & clear",x->saveText(md));
-        for(int i=0;i<md.length();i+=5000)txt(md.substring(i,Math.min(i+5000,md.length())),15,ink,white);
-        btn("Save Markdown & clear",x->saveText(md));
-      }catch(Exception ex){alert("Use positive amounts or zero, up to two decimals.");}
-    });btn("Back",v->review());
-  }
-
-  Inbox audit;
-  String storageStatus="";
-  File savedBook(){return new File(getNoBackupFilesDir(),"positions5");}
+  void context(){privateReport();} Inbox audit; String storageStatus="";
+  boolean hasBook(){return vault!=null&&vault.data.positions.length>0;}
   void keepBook() throws Exception{
-    android.util.AtomicFile file=new android.util.AtomicFile(savedBook());
-    FileOutputStream out=file.startWrite();
-    try{pulse.ledger.save(out,book,pulse);file.finishWrite(out);}
-    catch(Exception ex){file.failWrite(out);throw ex;}
-    pulse.ledger.restored=true;
+   ByteArrayOutputStream out=new ByteArrayOutputStream();
+   pulse.ledger.save(out,book,pulse);vault.positions(out.toByteArray());pulse.ledger.restored=true;
   }
   void restoreBook(){
-    storageStatus="";audit=null;
-    try{
-      File f=savedBook();if(!f.isFile())return;
-      try(FileInputStream stream=new FileInputStream(f)){pulse.ledger.load(stream,book,pulse);}
-      storageStatus="Saved on this phone";
-    }catch(Exception ex){startReview();storageStatus="Snapshot unavailable. Select fresh statements.";}
+   storageStatus="";audit=null;
+   if(!hasBook())return;
+   try{pulse.ledger.load(new ByteArrayInputStream(vault.data.positions),book,pulse);storageStatus="Encrypted on this phone";}
+   catch(Exception e){startReview();storageStatus="Snapshot unavailable";}
   }
   void keepPrompt(){
-   new AlertDialog.Builder(this).setTitle("Save these positions on this phone?")
+   dialog().setTitle("Save these positions on this phone?")
    .setMessage("Replaces the previous saved portfolio, including any asset types missing from this session. Saves positions, dates, fund activity, FD and planning estimates. No SMS, account IDs or transaction edits. Only use complete statements.")
    .setPositiveButton("Save", (d,i)->{try{keepBook();alert("Saved on this phone");}catch(Exception e){alert("Could not save");}}).setNegativeButton("Cancel",null).show();
   }
   void forgetBook(){
-    new AlertDialog.Builder(this).setTitle("Remove saved portfolio?").setMessage("Deletes the Groove snapshot, saved mandate inputs and budget. Original statements and SMS are untouched.")
-      .setPositiveButton("Remove",(d,i)->{new android.util.AtomicFile(savedBook()).delete();logbook().edit().clear().commit();prefs().edit().clear().commit();home();if(allowed())scanInbox();}).setNegativeButton("Cancel",null).show();
+    dialog().setTitle("Remove saved portfolio?").setMessage("Deletes the Groove snapshot, saved mandate inputs and budget. Original statements and SMS are untouched.")
+      .setPositiveButton("Remove",(d,i)->{try{vault.positions(new byte[0]);}catch(Exception ex){alert("Could not remove portfolio");return;}logbook().edit().clear().commit();prefs().edit().clear().commit();home();if(allowed())scanInbox();}).setNegativeButton("Cancel",null).show();
   }
   void buckets(){
     Ledger l=pulse.ledger;double mf=0;
@@ -530,7 +660,7 @@ public class Main extends Activity {
     btn("Save FD details on phone",v->{try{
       double a=Book.amount(amount.getText().toString());String dt=date.getText().toString().trim();
       if(!dt.isEmpty())java.time.LocalDate.parse(dt);
-      if(!l.restored&&savedBook().exists()){alert("Reopen saved portfolio before editing FDs");return;}
+      if(!l.restored&&hasBook()){alert("Reopen saved portfolio before editing FDs");return;}
       l.fd=a;l.fdDate=dt;if(pulse.set)pulse.fd=a;keepBook();review();
     }catch(Exception ex){alert("Check principal and date. Could not save.");}});
     note("This saves the displayed portfolio and FD details locally. No bank login. A maturity date puts a review on the dashboard.");
@@ -566,9 +696,9 @@ public class Main extends Activity {
     for(Review.Entry e:rev.entries)if(e.type.equals("Investment")&&!l.matches.containsValue(e)&&i++<50)link(e.day+" • "+Review.money(e.amount),e.cat+" • check classification",()->entry(e,false));
     if(i==0)note("None found in this session.");
   }
-  SharedPreferences prefs(){return getSharedPreferences("decision_inputs",0);}
+  Vault.Group prefs(){return vault.group("decision_inputs");}
   void storeChoices(Map<String,Long> inputs,double budget,java.time.LocalDate date){
-   SharedPreferences.Editor editor=prefs().edit().clear().putString("date",date.toString()).putString("budget",""+budget);
+   Vault.Editor editor=prefs().edit().clear().putString("date",date.toString()).putString("budget",""+budget);
    for(String k:inputs.keySet())editor.putLong("fund_"+k,inputs.get(k));
    if(!editor.commit())throw new IllegalStateException();
    pulse.ledger.budget=budget;if(pulse.set)pulse.budget=budget;
@@ -608,7 +738,7 @@ public class Main extends Activity {
      Steps.plan(old,0,Steps.total(old));logbook().edit().putInt("day",scheduled).apply();storeChoices(old,b,java.time.LocalDate.now());dashboard(3);
     }catch(Exception e){alert("Use whole rupees, a positive budget and distinct names.");}
    });
-   btn("Clear saved mandate inputs",v->new AlertDialog.Builder(this).setTitle("Forget amounts and budget?").setMessage("Your investments and bank instructions will not change.").setPositiveButton("Forget",(d,i)->{prefs().edit().clear().apply();home();if(allowed())scanInbox();}).setNegativeButton("Cancel",null).show());
+   btn("Clear saved mandate inputs",v->dialog().setTitle("Forget amounts and budget?").setMessage("Your investments and bank instructions will not change.").setPositiveButton("Forget",(d,i)->{prefs().edit().clear().apply();home();if(allowed())scanInbox();}).setNegativeButton("Cancel",null).show());
   }
   int actionView=0;
   void buffer(){
@@ -627,10 +757,10 @@ public class Main extends Activity {
    });
    link("Back to Actions","No orders sent",()->dashboard(3));
   }
-  SharedPreferences logbook(){return getSharedPreferences("cycle_book",0);}
+  Vault.Group logbook(){return vault.group("cycle_book");}
   YearMonth cycle=YearMonth.now();
   Set<String> doneKeys(){return logbook().getAll().keySet();}
-  void details(String title,String body){new AlertDialog.Builder(this).setTitle(title).setMessage(body).setPositiveButton("Close",null).show();}
+  void details(String title,String body){dialog().setTitle(title).setMessage(body).setPositiveButton("Close",null).show();}
   Map<String,Double> fundsNow(){
    Map<String,Double> funds=new TreeMap<>();
    for(Book.Lot x:book.rows)if(x.units>0&&pulse.ledger.funds.contains(x.name))funds.merge(Cycle.title(x.name),x.value,Double::sum);
@@ -654,7 +784,7 @@ public class Main extends Activity {
     if(value.isEmpty()||value.contains("|")||value.length()>150||Arrays.asList(list.split("[|]")).contains(value)){alert("Enter a distinct scheme name");return;}
     logbook().edit().putString("watch",list.isEmpty()?value:list+"|"+value).apply();watchPage();
    });
-   if(!list.isEmpty())btn("Clear watchlist",v->new AlertDialog.Builder(this).setMessage("Clear all watchlist entries?").setPositiveButton("Clear",(d,i)->{logbook().edit().remove("watch").apply();watchPage();}).setNegativeButton("Cancel",null).show());
+   if(!list.isEmpty())btn("Clear watchlist",v->dialog().setMessage("Clear all watchlist entries?").setPositiveButton("Clear",(d,i)->{logbook().edit().remove("watch").apply();watchPage();}).setNegativeButton("Cancel",null).show());
    link("Back to Actions","SIPs and holdings",()->dashboard(3));
   }
   void overlapPage(){
@@ -725,7 +855,7 @@ public class Main extends Activity {
     Runnable row=()->box.setText(a==0?"Paused":box.isChecked()?"Done • skipped "+money(a)+" → ₹0":"Scheduled "+money(a)+" • mark skipped");
     row.run();
     box.setOnCheckedChangeListener((v,checked)->{
-      SharedPreferences.Editor e=logbook().edit();if(checked)e.putBoolean(key,true);else e.remove(key);e.apply();row.run();refresh.run();
+      Vault.Editor e=logbook().edit();if(checked)e.putBoolean(key,true);else e.remove(key);e.apply();row.run();refresh.run();
     });put(box);page=before;
    }
    link("Skip rules & next debit","Provider confirmation required",()->details("Before changing a SIP","Keep pending debits funded. Groww skips requested within two days may affect a later cycle. Three consecutive skips or misses can cancel a SIP. Check the effective date before ticking. A skip does not carry over to later months."));
@@ -829,7 +959,7 @@ public class Main extends Activity {
     if(!e.key.isEmpty()){remember.setText("Remember this answer on this phone");remember.setTextColor(ink);put(remember);}
     btn("Apply answer",v->{
       int i=options.getSelectedItemPosition();Coach.explain(e,i);
-      if(remember.isChecked()&&!e.key.isEmpty())getSharedPreferences("corrections",0).edit().putString(e.key,e.type+","+e.cat+","+e.event).apply();
+      if(remember.isChecked()&&!e.key.isEmpty())vault.group("corrections").edit().putString(e.key,e.type+","+e.cat+","+e.event).apply();
       pulse.ledger.reconcile(rev.entries);why(k);
     });
     link("Not sure","Leave this payment unchanged",()->why(k));
@@ -880,7 +1010,7 @@ public class Main extends Activity {
   String marketResult="";
   Map<String,String> rules(){
     Map<String,String> m=new TreeMap<>();
-    for(Map.Entry<String,?> e:getSharedPreferences("merchants",0).getAll().entrySet())m.put(e.getKey(),e.getValue().toString());
+    for(Map.Entry<String,?> e:vault.group("merchants").getAll().entrySet())m.put(e.getKey(),e.getValue().toString());
     return m;
   }
   void merchants(){
@@ -919,9 +1049,9 @@ public class Main extends Activity {
     btn("Save this rule on phone",v->{
       String code=match.getText().toString().toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]",""),label=name.getText().toString().trim();
       if(!code.matches("(?=.*[a-z])[a-z0-9]{4,40}")||label.length()>30||label.length()<2||Arrays.asList(Insights.brands).contains(label)){alert("Use a new name and 4–40 letters or digits.");return;}
-      getSharedPreferences("merchants",0).edit().putString(code,label).apply();merchantRules();
+      vault.group("merchants").edit().putString(code,label).apply();merchantRules();
     });
-    for(Map.Entry<String,String> r:rules().entrySet())link(r.getValue(),"Remove keyword • "+r.getKey(),()->{getSharedPreferences("merchants",0).edit().remove(r.getKey()).apply();merchantRules();});
+    for(Map.Entry<String,String> r:rules().entrySet())link(r.getValue(),"Remove keyword • "+r.getKey(),()->{vault.group("merchants").edit().remove(r.getKey()).apply();merchantRules();});
     note("Reopen Groove to rescan. Unsaved session edits will clear.");
   }
   void living(){
@@ -1103,12 +1233,13 @@ public class Main extends Activity {
    note("13% is a stretch goal. A higher SIP changes the amount invested, not the rate of return.");
   }
   void more(){
+   link("Security & backup","Device lock, encrypted backups and AI summary",this::security);
    section("Data & privacy");if(!demo){link("Apps & merchants","Manage local spending rules",this::merchants);link("Reconcile bank files","Combine statements without adding duplicate SMS",this::reconcileGuide);link("Investment tools","NAV, overlap and tax",this::tools);}
    if(!demo){
     link("Check my totals","On-device audit",this::auditPage);
-    if(!getSharedPreferences("corrections",0).getAll().isEmpty())link("Forget saved classifications","Effective next scan",()->new AlertDialog.Builder(this).setTitle("Clear saved categories?").setPositiveButton("Clear",(d,i)->{getSharedPreferences("corrections",0).edit().clear().apply();dashboard(4);}).setNegativeButton("Cancel",null).show());
+    if(!vault.group("corrections").getAll().isEmpty())link("Forget saved classifications","Effective next scan",()->dialog().setTitle("Clear saved categories?").setPositiveButton("Clear",(d,i)->{vault.group("corrections").edit().clear().apply();dashboard(4);}).setNegativeButton("Cancel",null).show());
     if(!book.rows.isEmpty()&&(pulse.mf!=null||pulse.stock!=null))link("Save portfolio on phone","Keep snapshot for future sessions",this::keepPrompt);
-    if(savedBook().exists())link("Remove saved portfolio","Clears the local financial snapshot",this::forgetBook);
+    if(hasBook())link("Remove saved portfolio","Clears the local financial snapshot",this::forgetBook);
    }
    if(!demo){
     link("Open statements","Start fresh with Excel, CSV or a tracker",this::openFiles);
@@ -1119,7 +1250,7 @@ public class Main extends Activity {
    if(rev.stocks.isEmpty()&&pulse.mf==null)link("Enter a holding","Cost and current value",this::form);
    if(!demo){
     link("Save tracker & clear","Plain text • budget, entries and targets",()->saveText(pulse.tracker(rev)));
-    link("AI report","Review the prompt before sharing",this::context);
+    link("Reduced AI summary","Review the prompt before sharing",this::context);
    }
    link("Financial checks","Reserve, concentration and risk",()->{screen("Financial checks");txt(rev.health(book),16,ink,white);});
    link("File guide","What you can import",this::guide);
@@ -1129,7 +1260,7 @@ public class Main extends Activity {
   void openFiles(){
    Runnable open=()->startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true).putExtra(Intent.EXTRA_LOCAL_ONLY,true),1);
    if(!book.rows.isEmpty()||!rev.entries.isEmpty()||pulse.set)
-    new AlertDialog.Builder(this).setTitle("Replace current session?").setMessage("Opening the picker clears these entries even if cancelled. Select all files together. SMS can be rescanned.").setPositiveButton("Choose files",(d,i)->open.run()).setNegativeButton("Cancel",null).show();
+    dialog().setTitle("Replace current session?").setMessage("Opening the picker clears these entries even if cancelled. Select all files together. SMS can be rescanned.").setPositiveButton("Choose files",(d,i)->open.run()).setNegativeButton("Cancel",null).show();
    else open.run();
   }
   void smsStart(){
@@ -1310,8 +1441,8 @@ public class Main extends Activity {
     note(
         "Check for overlapping holdings across providers. Verify totals against your apps before"
             + " acting.");
-    if(!demo)btn("Ask any AI • full Markdown file", x -> context());
-    if(!demo)btn("Portfolio only • save & clear", x -> export());
+    if(!demo)btn("AI summary • rounded totals only", x -> context());
+    if(!demo)btn("Private portfolio • unredacted text", x -> export());
     note(
         "Plain text. Choose a private folder. Opening the save picker ends this session even if"
             + " cancelled.");
@@ -1425,6 +1556,9 @@ public class Main extends Activity {
   }
 
   void export() {
+    dialog().setTitle("Save unredacted text?").setMessage("Includes real holdings and amounts. Keep this file private. For AI use the reduced summary instead.").setPositiveButton("Save locally",(d,i)->fullExport()).setNegativeButton("Cancel",null).show();
+  }
+  void fullExport(){
     StringBuilder md =
         new StringBuilder(
             "# Grove • "
@@ -1475,8 +1609,7 @@ public class Main extends Activity {
     }
   }
 
-  protected void onActivityResult(int req, int code, Intent data) {
-    super.onActivityResult(req, code, data);
+  void handleFile(int req,int code,Intent data){
     try {
       if (code != RESULT_OK || data == null) return;
       if(req>=10&&req<=12){toolResult(req,data);return;}
